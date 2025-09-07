@@ -1,52 +1,120 @@
-import { VoiceSessionState } from '@patient-registration/shared';
+import { VoiceSessionState, PatientRegistrationData } from '@patient-registration/shared';
 import { v4 as uuidv4 } from 'uuid';
+import { GoogleSpeechService } from './GoogleSpeechService';
+import { GoogleTextToSpeechService } from './GoogleTextToSpeechService';
+import { OpenAIService, ConversationContext, ConversationResponse } from './OpenAIService';
 
 interface VoiceProcessingRequest {
   sessionId: string;
-  currentField: string;
+  currentField: keyof PatientRegistrationData | null;
   audioBuffer: Buffer;
 }
 
 interface VoiceProcessingResult {
   transcribedText: string;
-  extractedValue: string;
-  nextField: string | null;
+  extractedValue: string | null;
+  nextField: keyof PatientRegistrationData | null;
   agentResponse: string;
-  audioResponseUrl?: string;
+  audioBuffer?: Buffer;
+  isComplete: boolean;
 }
 
 export class VoiceService {
   private sessions: Map<string, VoiceSessionState> = new Map();
+  private googleSpeechService: GoogleSpeechService;
+  private googleTTSService: GoogleTextToSpeechService;
+  private openAIService: OpenAIService;
+
+  constructor() {
+    this.googleSpeechService = new GoogleSpeechService();
+    this.googleTTSService = new GoogleTextToSpeechService();
+    this.openAIService = new OpenAIService();
+  }
 
   async processVoiceInput(request: VoiceProcessingRequest): Promise<VoiceProcessingResult> {
-    // TODO: Implement Google Cloud Speech-to-Text integration
-    const transcribedText = await this.speechToText(request.audioBuffer);
-    
-    // TODO: Implement LLM processing for field extraction and validation
-    const extractedValue = await this.extractFieldValue(transcribedText, request.currentField);
-    
-    // TODO: Implement conversation logic
-    const { nextField, agentResponse } = await this.generateAgentResponse(
-      request.sessionId,
-      request.currentField,
-      extractedValue
-    );
+    try {
+      console.log(`Processing voice input for session: ${request.sessionId}`);
+      
+      // Step 1: Transcribe audio using Google Cloud Speech-to-Text
+      const transcribedText = await this.speechToText(request.audioBuffer);
+      console.log('Transcription:', transcribedText);
+      
+      if (!transcribedText.trim()) {
+        return {
+          transcribedText: '',
+          extractedValue: null,
+          nextField: request.currentField,
+          agentResponse: "I didn't hear anything. Could you please try again?",
+          isComplete: false,
+        };
+      }
 
-    // Update session state
-    await this.updateSessionState(request.sessionId, request.currentField, extractedValue);
+      // Step 2: Get current session state
+      const session = this.sessions.get(request.sessionId);
+      if (!session) {
+        throw new Error(`Session ${request.sessionId} not found`);
+      }
 
-    return {
-      transcribedText,
-      extractedValue,
-      nextField,
-      agentResponse,
-    };
+      // Step 3: Build conversation context for OpenAI
+      const context: ConversationContext = {
+        currentField: request.currentField,
+        collectedData: session.collectedData,
+        conversationHistory: session.messages.map(msg => ({
+          role: msg.type === 'user' ? 'user' as const : 'assistant' as const,
+          content: msg.content,
+        })),
+      };
+
+      // Step 4: Process conversation with OpenAI
+      const aiResponse: ConversationResponse = await this.openAIService.processConversationTurn(
+        transcribedText,
+        context
+      );
+
+      // Step 5: Update session state
+      await this.updateSessionState(
+        request.sessionId,
+        aiResponse.extractedValue || null,
+        transcribedText,
+        aiResponse.response,
+        aiResponse.nextField
+      );
+
+      // Step 6: Generate audio response using Google Cloud TTS
+      let audioBuffer: Buffer | undefined;
+      try {
+        audioBuffer = await this.synthesizeSpeech(aiResponse.response);
+      } catch (error) {
+        console.error('TTS error:', error);
+        // Continue without audio - frontend will use fallback TTS
+      }
+
+      return {
+        transcribedText,
+        extractedValue: aiResponse.extractedValue || null,
+        nextField: aiResponse.nextField,
+        agentResponse: aiResponse.response,
+        audioBuffer,
+        isComplete: aiResponse.isComplete,
+      };
+    } catch (error) {
+      console.error('Voice processing error:', error);
+      throw new Error(`Voice processing failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
   }
 
   async synthesizeSpeech(text: string): Promise<Buffer> {
-    // TODO: Implement Google Cloud Text-to-Speech integration
-    // For now, return a placeholder buffer
-    return Buffer.from(`Speech synthesis placeholder for: ${text}`);
+    try {
+      return await this.googleTTSService.synthesizeSpeech(text, {
+        voiceName: 'en-US-Journey-D',
+        audioEncoding: 'MP3',
+        speakingRate: 1.0,
+        pitch: 0.0,
+      });
+    } catch (error) {
+      console.error('TTS synthesis error:', error);
+      throw error;
+    }
   }
 
   async getSessionStatus(sessionId: string): Promise<VoiceSessionState | null> {
@@ -72,80 +140,50 @@ export class VoiceService {
   }
 
   private async speechToText(audioBuffer: Buffer): Promise<string> {
-    // TODO: Implement Google Cloud Speech-to-Text
-    // This is a placeholder implementation
-    return "Placeholder transcribed text";
-  }
-
-  private async extractFieldValue(transcribedText: string, currentField: string): Promise<string> {
-    // TODO: Implement LLM-based field extraction
-    // This is a placeholder implementation
-    return transcribedText.trim();
-  }
-
-  private async generateAgentResponse(
-    sessionId: string,
-    currentField: string,
-    extractedValue: string
-  ): Promise<{ nextField: string | null; agentResponse: string }> {
-    // TODO: Implement LLM conversation logic
-    // This is a placeholder implementation
-    
-    const fieldOrder = [
-      'firstName', 'lastName', 'dateOfBirth', 'ssn', 'email',
-      'maritalStatus', 'phone', 'addressType', 'street', 'city',
-      'state', 'country', 'zip'
-    ];
-
-    const currentIndex = fieldOrder.indexOf(currentField);
-    const nextField = currentIndex < fieldOrder.length - 1 ? fieldOrder[currentIndex + 1] : null;
-
-    let agentResponse = `Thank you, I've recorded ${extractedValue} for your ${currentField}.`;
-    
-    if (nextField) {
-      switch (nextField) {
-        case 'lastName':
-          agentResponse += " Now, what is your last name?";
-          break;
-        case 'dateOfBirth':
-          agentResponse += " What is your date of birth?";
-          break;
-        case 'ssn':
-          agentResponse += " Please provide your Social Security Number.";
-          break;
-        case 'email':
-          agentResponse += " What is your email address?";
-          break;
-        case 'maritalStatus':
-          agentResponse += " What is your marital status?";
-          break;
-        case 'phone':
-          agentResponse += " What is your phone number?";
-          break;
-        default:
-          agentResponse += ` Now, please provide your ${nextField}.`;
-      }
-    } else {
-      agentResponse += " Thank you! I have collected all the required information for your registration.";
+    try {
+      // Try multiple encoding approaches if the first fails
+      return await this.googleSpeechService.transcribeWithMultipleEncodings(audioBuffer);
+    } catch (error) {
+      console.error('Speech-to-Text error:', error);
+      // Return empty string instead of throwing to handle gracefully
+      return '';
     }
-
-    return { nextField, agentResponse };
   }
 
   private async updateSessionState(
     sessionId: string,
-    fieldName: string,
-    value: string
+    extractedValue: string | null,
+    userTranscript: string,
+    agentResponse: string,
+    nextField: keyof PatientRegistrationData | null
   ): Promise<void> {
     const session = this.sessions.get(sessionId);
-    if (session) {
-      session.collectedData[fieldName as keyof typeof session.collectedData] = value;
-      session.messages.push({
-        id: uuidv4(),
-        type: 'user',
-        content: value,
-        timestamp: new Date()
-      });
+    if (!session) {
+      throw new Error(`Session ${sessionId} not found`);
     }
+
+    // Update collected data if we extracted a value
+    if (extractedValue && session.currentField) {
+      session.collectedData[session.currentField] = extractedValue;
+    }
+
+    // Add user message
+    session.messages.push({
+      id: uuidv4(),
+      type: 'user',
+      content: userTranscript,
+      timestamp: new Date(),
+    });
+
+    // Add agent response message
+    session.messages.push({
+      id: uuidv4(),
+      type: 'agent',
+      content: agentResponse,
+      timestamp: new Date(),
+    });
+
+    // Update current field for next turn
+    session.currentField = nextField;
   }
 }

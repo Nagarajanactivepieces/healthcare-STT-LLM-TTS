@@ -1,17 +1,17 @@
+// Load environment variables first, before any other imports
+import dotenv from 'dotenv';
+dotenv.config();
+
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
-import dotenv from 'dotenv';
 
 import { errorHandler } from './middleware/errorHandler';
 import { logger } from './utils/logger';
 import patientRoutes from './routes/patients';
 import voiceRoutes from './routes/voice';
-
-// Load environment variables
-dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3001;

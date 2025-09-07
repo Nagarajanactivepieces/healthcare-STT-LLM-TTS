@@ -141,6 +141,7 @@ Thumbs.db
 # Google Cloud credentials
 service-account-key.json
 credentials.json
+gemini-ai-yuniq-345e4daca2a0.json
 *.json
 
 # Temporary files

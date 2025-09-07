@@ -6,8 +6,24 @@ import { logger } from '../utils/logger';
 import multer from 'multer';
 
 const router = express.Router();
-const voiceService = new VoiceService();
-const liveKitService = new LiveKitService();
+
+// Lazy initialization to ensure environment variables are loaded
+let voiceService: VoiceService | null = null;
+let liveKitService: LiveKitService | null = null;
+
+const getVoiceService = () => {
+  if (!voiceService) {
+    voiceService = new VoiceService();
+  }
+  return voiceService;
+};
+
+const getLiveKitService = () => {
+  if (!liveKitService) {
+    liveKitService = new LiveKitService();
+  }
+  return liveKitService;
+};
 
 // Configure multer for audio file uploads
 const upload = multer({
@@ -30,7 +46,7 @@ router.post('/session', async (req, res) => {
     const { patientId } = req.body;
     
     // Create LiveKit room and access token
-    const sessionData = await liveKitService.createVoiceSession(patientId);
+    const sessionData = await getLiveKitService().createVoiceSession(patientId);
     
     const response: ApiResponse = {
       success: true,
@@ -66,7 +82,7 @@ router.post('/process', upload.single('audio'), async (req, res) => {
     }
 
     // Process the audio through the voice pipeline
-    const processedResult = await voiceService.processVoiceInput({
+    const processedResult = await getVoiceService().processVoiceInput({
       sessionId,
       currentField,
       audioBuffer
@@ -104,7 +120,7 @@ router.post('/text-to-speech', async (req, res) => {
     }
 
     // Generate speech from text
-    const audioBuffer = await voiceService.synthesizeSpeech(text);
+    const audioBuffer = await getVoiceService().synthesizeSpeech(text);
     
     // Set appropriate headers for audio response
     res.set({
@@ -129,7 +145,7 @@ router.get('/session/:sessionId', async (req, res) => {
   try {
     const { sessionId } = req.params;
     
-    const sessionStatus = await voiceService.getSessionStatus(sessionId);
+    const sessionStatus = await getVoiceService().getSessionStatus(sessionId);
     
     if (!sessionStatus) {
       const response: ApiResponse = {
@@ -160,8 +176,8 @@ router.delete('/session/:sessionId', async (req, res) => {
   try {
     const { sessionId } = req.params;
     
-    await voiceService.endSession(sessionId);
-    await liveKitService.endVoiceSession(sessionId);
+    await getVoiceService().endSession(sessionId);
+    await getLiveKitService().endVoiceSession(sessionId);
     
     const response: ApiResponse = {
       success: true,

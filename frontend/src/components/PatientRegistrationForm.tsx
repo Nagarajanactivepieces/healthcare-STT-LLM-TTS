@@ -1,4 +1,4 @@
-import { PatientRegistrationData, VoiceSessionState, PATIENT_FIELDS } from '@patient-registration/shared'
+import { PatientRegistrationData, VoiceSessionState } from '@patient-registration/shared'
 import { Check, User, Calendar, Hash, Mail, Heart, Phone, Home, MapPin, Globe, Archive } from 'lucide-react'
 import { motion } from 'framer-motion'
 
@@ -9,6 +9,23 @@ interface PatientRegistrationFormProps {
   isLoading: boolean
   voiceSession: VoiceSessionState | null
 }
+
+// Local definition to avoid import issues during build
+const PATIENT_FIELDS = [
+  'firstName',
+  'lastName', 
+  'dateOfBirth',
+  'ssn',
+  'email',
+  'maritalStatus',
+  'phone',
+  'addressType',
+  'street',
+  'city',
+  'state',
+  'country',
+  'zip'
+] as const
 
 const fieldIcons = {
   firstName: User,
